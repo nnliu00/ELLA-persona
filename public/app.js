@@ -21,11 +21,27 @@ const personaSummary = document.querySelector("#personaSummary");
 const initialAvatar = document.querySelector("#initialAvatar");
 const initialAuthor = document.querySelector("#initialAuthor");
 const initialMessage = document.querySelector("#initialMessage");
+const newChatButton = document.querySelector("#newChatButton");
 
 // These variables hold data that is loaded after the page starts.
 // "let" is used because their values will change later.
 let persona = null;
 let personaImage = "";
+
+// Session memory: every conversation has its own sessionId.
+// sessionStorage keeps the id while this browser tab is open, so a page reload
+// continues the same conversation, but another tab starts a new one.
+const SESSION_KEY = "ellaSessionId";
+
+function createSessionId() {
+  return crypto.randomUUID();
+}
+
+let sessionId = sessionStorage.getItem(SESSION_KEY);
+if (!sessionId) {
+  sessionId = createSessionId();
+  sessionStorage.setItem(SESSION_KEY, sessionId);
+}
 
 // Move the conversation window to the newest message.
 function scrollToLatest() {
@@ -150,7 +166,8 @@ async function submitPrompt() {
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ prompt }),
+      // Send the sessionId so the server knows which memory to use.
+      body: JSON.stringify({ prompt, sessionId }),
     });
 
     const data = await response.json();
@@ -173,6 +190,34 @@ async function submitPrompt() {
     scrollToLatest();
   }
 }
+
+// Start a new conversation: clear the server memory, create a new sessionId,
+// and remove the old messages from the screen.
+async function startNewConversation() {
+  if (sendButton.disabled && persona) return; // wait for a running request
+
+  try {
+    await fetch("/api/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId }),
+    });
+  } catch {
+    // Even if the reset request fails, the new sessionId below starts fresh.
+  }
+
+  sessionId = createSessionId();
+  sessionStorage.setItem(SESSION_KEY, sessionId);
+
+  // Keep only the first greeting message.
+  const rows = conversation.querySelectorAll(".message-row");
+  rows.forEach((row, index) => {
+    if (index > 0) row.remove();
+  });
+  input.focus();
+}
+
+newChatButton.addEventListener("click", startNewConversation);
 
 // Prevent the browser's normal form submission and use our JavaScript function.
 form.addEventListener("submit", (event) => {

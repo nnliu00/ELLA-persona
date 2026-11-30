@@ -4,6 +4,75 @@ This is the student starter project for the Creative Product Design course. It i
 
 **Learning goal:** design an AI's behavior by changing its surrounding application, instructions, and context — without retraining the underlying language model.
 
+## Homework: Ella's Memory Mechanism
+
+> Plan agreed with an AI coding assistant **before** changing the code (Plan → README → Implement → Test → Push).
+
+### Problem
+
+In the original app, the browser shows the whole conversation, but `src/index.js` only sends the **newest prompt** to the Agent (`run(ellaAgent, prompt)`). The LLM does not keep anything between requests, so this fails:
+
+> You: I have a dog named Cookie.
+> You: What is my dog's name? → Ella does not know.
+
+### Goal
+
+- Ella remembers earlier messages **within the same conversation** (session memory).
+- Each conversation has its **own** memory; different users / tabs never share one global history.
+- The user can start a **New conversation**, which forgets the old context.
+- The existing Persona, web interface, and API keep working.
+- Out of scope for now: long-term memory that survives a server restart.
+
+### Architecture
+
+```
+Browser (public/app.js)                    Server (src/index.js)                      OpenAI
+┌──────────────────────────┐  POST /api/chat   ┌──────────────────────────────┐
+│ sessionId (UUID)         │ ───────────────▶  │ sessions: Map                │
+│  stored in sessionStorage│ {prompt,sessionId}│   sessionId → history[]      │
+│                          │                   │                              │
+│                          │                   │ 1. history = sessions.get()  │   run(ellaAgent,
+│                          │                   │ 2. input = history + prompt  │ ─────────────────▶ Ella Agent
+│                          │  {response}       │ 3. save question + answer    │ ◀───────────────── (LLM)
+│ shows Ella's answer      │ ◀───────────────  │    (keep last 10 turns)      │
+│                          │                   │                              │
+│ [New conversation] ──────┼─ POST /api/reset ▶│ sessions.delete(sessionId)   │
+└──────────────────────────┘                   └──────────────────────────────┘
+```
+
+- **Where data is stored:** in the server's memory (a JavaScript `Map`). Key = `sessionId`, value = a list of plain messages: the user's questions and Ella's answers, built with the SDK helpers `user()` and `assistant()`.
+- **Session id:** created in the browser with `crypto.randomUUID()` and kept in `sessionStorage`, so reloading the page continues the conversation, while a new tab starts a new one.
+- **Size limit:** only the last 10 turns per session are kept (`MEMORY_MAX_TURNS` in `.env` can change it), and at most 200 sessions are stored, so prompts and RAM do not grow forever.
+- **Why server-side:** the browser cannot change what Ella "remembers".
+- **Why only plain messages:** an earlier version saved the SDK's full `result.history`. In testing, the second request then hung, because that history also contains internal model items (e.g. reasoning) that should not be sent again. Storing only question + answer avoids this and keeps the memory easy to read.
+
+### Changes
+
+| File | Change |
+| --- | --- |
+| `src/index.js` | Add the `sessions` Map, history trimming, use `sessionId` in `POST /api/chat`, add `POST /api/reset`. |
+| `public/app.js` | Create/keep a `sessionId`, send it with every message, add the New conversation logic. |
+| `public/index.html` / `public/style.css` | Add the **New conversation** button. |
+| `scripts/test-memory.js`, `package.json` | Automated memory test (`npm run test:memory`). |
+| `src/agent.js`, `src/personas/001.json` | **Not changed** — Ella's persona stays the same. |
+
+### Validation
+
+Run `npm start`, then in a second terminal `npm run test:memory` (or test by hand at http://localhost:3000):
+
+| Test | Steps | Expected |
+| --- | --- | --- |
+| Two-turn recall | "I have a dog named Cookie." → "What is my dog's name?" | Ella answers **Cookie**. |
+| Multi-turn context | Mention a city, ask other questions, then ask about the city and the dog | Ella recalls both earlier details. |
+| Session isolation | Open a new tab (or click **New conversation**) and ask "What is my dog's name?" | Ella does **not** know. |
+| Regression | Load the page, ask a normal question; send an empty prompt | Ella replies normally; empty prompt is rejected (400). |
+
+### Test results
+
+_To be filled in after testing._
+
+---
+
 ## Class challenges
 
 1. **Clone and run** this project on your own computer.
@@ -76,6 +145,7 @@ These scripts are retained as independent teaching demonstrations. Run them from
 | `node scripts/test-openai.js` | A basic OpenAI Responses API request to verify authentication and connectivity. |
 | `node scripts/prompt-openai.js` | A direct prompt/response call without an Agent. Type one question in the terminal. |
 | `npm run prompt:agent` | A minimal Agent implemented with the OpenAI Agents SDK. Type one question and compare the behavior with the direct call. |
+| `npm run test:memory` | Tests Ella's session memory against the running server (start `npm start` first). |
 
 The minimal Agent in **src/agent.js** is intentionally separate from **ellaAgent**. These scripts do **not** provide session memory. They each make an independent request and require a working network connection, valid API credentials, and model access.
 
@@ -150,6 +220,7 @@ scripts/
   test-openai.js         API connectivity demo
   prompt-openai.js       Direct Responses API demo
   prompt-agent.js        Minimal Agent demo
+  test-memory.js         Session memory test
 .env.example             Safe example of local environment variables
 .gitignore               Excludes secrets and local dependencies
 package.json             Dependencies and npm scripts

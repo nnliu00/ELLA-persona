@@ -301,6 +301,36 @@ textarea:disabled {
   font-size: 0.76rem;
 }
 
+/* Footer row: hint text on the left, "New conversation" on the right. */
+.composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 20px 16px 0;
+  background: #ffffff;
+}
+
+.composer-footer .composer-hint {
+  padding-bottom: 0;
+}
+
+.new-chat-button {
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #d5dbe1;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #2f3b49;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.new-chat-button:hover:not(:disabled) {
+  background: #f1f4f7;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

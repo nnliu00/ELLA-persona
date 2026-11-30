@@ -6,7 +6,8 @@
   "description": "AI Persona 2.0 teaching and development project.",
   "scripts": {
     "start": "node src/index.js",
-    "prompt:agent": "node scripts/prompt-agent.js"
+    "prompt:agent": "node scripts/prompt-agent.js",
+    "test:memory": "node scripts/test-memory.js"
   },
   "dependencies": {
     "@openai/agents": "^0.17.0",
