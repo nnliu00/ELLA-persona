@@ -24,8 +24,8 @@ import { run, user, assistant } from "@openai/agents";
 // Import the lab members (id -> { persona, agent }) and Ella's Persona data.
 import { members, persona } from "./agent.js";
 
-// Presence logic: which members are in the lab right now.
-import { getPresence } from "./lab.js";
+// Presence logic and the quest store.
+import { getPresence, labStore, QUEST_TYPES, SKILLS } from "./lab.js";
 
 // The backend must have access to the API key before it can call OpenAI.
 // Notice that the key stays on the server and is never sent to the browser.
@@ -129,6 +129,38 @@ app.get("/api/members", (_req, res) => {
       return { ...publicPersona, inLab: presence[index].inLab, activity: presence[index].activity };
     })
   );
+});
+
+// ---------------------------------------------------------------------------
+// Quests (phase 2)
+// ---------------------------------------------------------------------------
+
+// GET /api/quests returns all quests plus the labels for types and skills.
+app.get("/api/quests", (_req, res) => {
+  res.json({ quests: labStore.listQuests(), types: QUEST_TYPES, skills: SKILLS });
+});
+
+// POST /api/quests creates a quest by hand. Body: { title, type, skill }
+app.post("/api/quests", (req, res) => {
+  try {
+    const quest = labStore.addQuest(req.body ?? {}, "you");
+    return res.status(201).json(quest);
+  } catch {
+    return res.status(400).json({ error: "Invalid quest: title, type and skill are required." });
+  }
+});
+
+// POST /api/quests/:id/complete marks a quest as done.
+app.post("/api/quests/:id/complete", (req, res) => {
+  const quest = labStore.completeQuest(req.params.id);
+  if (!quest) return res.status(404).json({ error: "Quest not found or already completed." });
+  return res.json(quest);
+});
+
+// DELETE /api/quests/:id removes a quest.
+app.delete("/api/quests/:id", (req, res) => {
+  if (!labStore.deleteQuest(req.params.id)) return res.status(404).json({ error: "Quest not found." });
+  return res.json({ ok: true });
 });
 
 // POST /api/chat receives one interview question from the browser.

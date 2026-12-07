@@ -15,3 +15,6 @@ pnpm-debug.log*
 # OS / editor files
 .DS_Store
 Thumbs.db
+
+# ELLA LAB personal data (quests, EXP)
+data/

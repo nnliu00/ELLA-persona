@@ -4,7 +4,8 @@
 // 1. load the lab members and show who is in the lab right now,
 // 2. let the student choose which member to talk to,
 // 3. send messages to the server (with sessionId + memberId),
-// 4. keep a separate conversation on screen for every member.
+// 4. keep a separate conversation on screen for every member,
+// 5. show the quest board (phase 2): add, complete and delete quests.
 
 // querySelector() finds an element in index.html using a CSS selector.
 const form = document.querySelector("#chatForm");
@@ -20,11 +21,19 @@ const personaSummary = document.querySelector("#personaSummary");
 const newChatButton = document.querySelector("#newChatButton");
 const memberList = document.querySelector("#memberList");
 const labSummary = document.querySelector("#labSummary");
+const questForm = document.querySelector("#questForm");
+const questTitle = document.querySelector("#questTitle");
+const questType = document.querySelector("#questType");
+const questSkill = document.querySelector("#questSkill");
+const questColumns = document.querySelector("#questColumns");
+const questSummary = document.querySelector("#questSummary");
 
 // Data that is loaded after the page starts.
 let members = [];        // all lab members from /api/members
 let current = null;      // the member the student is talking to
 let isBusy = false;      // true while waiting for an answer
+let questData = null;    // { quests, types, skills } from /api/quests
+let knownQuestIds = null; // used to highlight quests that were just created
 
 // Session memory: every browser tab has its own sessionId (see last homework).
 // The server keeps a separate memory for each (sessionId, member) pair.
@@ -191,8 +200,10 @@ async function loadMembers() {
   members = await response.json();
 
   renderMemberList();
-  setThinking(false);
+  // Select a member first: setThinking() needs to know who "current" is.
   selectMember(sessionStorage.getItem(MEMBER_KEY) || "ella");
+  setThinking(false);
+  input.focus();
 }
 
 // Send one message to the selected member and display the response.
@@ -229,6 +240,9 @@ async function submitPrompt() {
     thinkingMessage.bubble.textContent = data.response;
     history.push({ author: member.name, text: data.response, type: "persona" });
     saveChats();
+
+    // The member may have created a quest with the create_quest tool.
+    await loadQuests();
   } catch (error) {
     thinkingMessage.bubble.classList.remove("thinking-bubble");
     thinkingMessage.bubble.textContent = `抱歉，我現在沒辦法回覆。${error.message}`;
@@ -262,6 +276,131 @@ async function startNewConversation() {
 
 newChatButton.addEventListener("click", startNewConversation);
 
+// ---------------------------------------------------------------------------
+// Quest board (phase 2)
+// ---------------------------------------------------------------------------
+
+// Small helper: call the quest API and return the JSON answer.
+async function questRequest(url, options = {}) {
+  const response = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Quest request failed.");
+  return data;
+}
+
+// Who created the quest: "你" or the member's role and name.
+function creatorLabel(createdBy) {
+  if (createdBy === "you") return "你";
+  const member = members.find((m) => m.id === createdBy);
+  return member ? `${member.role} ${member.name}` : createdBy;
+}
+
+function createQuestItem(quest) {
+  const item = document.createElement("li");
+  item.className = `quest-item${quest.done ? " is-done" : ""}`;
+  if (knownQuestIds && !knownQuestIds.has(quest.id)) item.classList.add("is-new");
+
+  const text = document.createElement("div");
+  const name = document.createElement("span");
+  name.className = "quest-name";
+  name.textContent = quest.title;
+  const meta = document.createElement("span");
+  meta.className = "quest-meta";
+  meta.textContent = `${questData.skills[quest.skill]} · +${quest.exp} EXP · 由${creatorLabel(quest.createdBy)}建立`;
+  text.append(name, meta);
+
+  const actions = document.createElement("div");
+  actions.className = "quest-actions";
+
+  if (!quest.done) {
+    const doneButton = document.createElement("button");
+    doneButton.type = "button";
+    doneButton.textContent = "完成";
+    doneButton.addEventListener("click", async () => {
+      await questRequest(`/api/quests/${quest.id}/complete`, { method: "POST" });
+      await loadQuests();
+    });
+    actions.appendChild(doneButton);
+  }
+
+  const deleteButton = document.createElement("button");
+  deleteButton.type = "button";
+  deleteButton.textContent = "刪除";
+  deleteButton.setAttribute("aria-label", `刪除任務 ${quest.title}`);
+  deleteButton.addEventListener("click", async () => {
+    await questRequest(`/api/quests/${quest.id}`, { method: "DELETE" });
+    await loadQuests();
+  });
+  actions.appendChild(deleteButton);
+
+  item.append(text, actions);
+  return item;
+}
+
+// Draw one column per quest type (daily, side, main). Open quests first.
+function renderQuests() {
+  questColumns.replaceChildren();
+
+  for (const [type, info] of Object.entries(questData.types)) {
+    const column = document.createElement("div");
+    column.className = "quest-column";
+    const title = document.createElement("h3");
+    title.textContent = `${info.label}（+${info.exp} EXP）`;
+    const list = document.createElement("ul");
+
+    const quests = questData.quests
+      .filter((q) => q.type === type)
+      .sort((a, b) => Number(a.done) - Number(b.done));
+
+    if (!quests.length) {
+      const empty = document.createElement("li");
+      empty.className = "quest-empty";
+      empty.textContent = "還沒有任務";
+      list.appendChild(empty);
+    }
+    quests.forEach((quest) => list.appendChild(createQuestItem(quest)));
+
+    column.append(title, list);
+    questColumns.appendChild(column);
+  }
+
+  const open = questData.quests.filter((q) => !q.done).length;
+  const done = questData.quests.length - open;
+  questSummary.textContent = `進行中 ${open} 個 · 已完成 ${done} 個`;
+  knownQuestIds = new Set(questData.quests.map((q) => q.id));
+}
+
+async function loadQuests() {
+  try {
+    questData = await questRequest("/api/quests");
+    renderQuests();
+  } catch (error) {
+    questSummary.textContent = error.message;
+  }
+}
+
+// Fill the two drop-downs once, from the labels the server sends.
+function fillQuestOptions() {
+  for (const [value, info] of Object.entries(questData.types)) questType.add(new Option(info.label, value));
+  for (const [value, label] of Object.entries(questData.skills)) questSkill.add(new Option(label, value));
+}
+
+questForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const title = questTitle.value.trim();
+  if (!title) return;
+  try {
+    await questRequest("/api/quests", {
+      method: "POST",
+      body: JSON.stringify({ title, type: questType.value, skill: questSkill.value }),
+    });
+    questTitle.value = "";
+    await loadQuests();
+  } catch (error) {
+    questSummary.textContent = error.message;
+  }
+});
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   submitPrompt();
@@ -281,7 +420,10 @@ input.addEventListener("keydown", (event) => {
 input.disabled = true;
 sendButton.disabled = true;
 
-loadMembers().catch((error) => {
-  statusText.textContent = "無法連線";
-  labSummary.textContent = error.message;
-});
+loadMembers()
+  .then(loadQuests)
+  .then(() => questData && fillQuestOptions())
+  .catch((error) => {
+    statusText.textContent = "無法連線";
+    labSummary.textContent = error.message;
+  });

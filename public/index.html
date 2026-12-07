@@ -79,6 +79,27 @@
         <button id="newChatButton" class="new-chat-button" type="button">重新開始對話</button>
       </div>
     </section>
+
+    <!-- Quest board (phase 2): real-life activities as lab quests. -->
+    <section class="quest-panel" aria-labelledby="quest-title">
+      <div class="lab-panel-heading">
+        <h2 id="quest-title">任務板</h2>
+        <p class="lab-panel-hint" id="questSummary">載入中...</p>
+      </div>
+
+      <form class="quest-form" id="questForm">
+        <label class="sr-only" for="questTitle">任務名稱</label>
+        <input id="questTitle" type="text" maxlength="80" placeholder="新增任務，例如：讀一篇論文" autocomplete="off" />
+        <label class="sr-only" for="questType">任務類型</label>
+        <select id="questType"></select>
+        <label class="sr-only" for="questSkill">能力</label>
+        <select id="questSkill"></select>
+        <button type="submit" class="quest-add-button">新增</button>
+      </form>
+      <p class="composer-hint quest-hint">也可以直接跟研究室成員說「幫我建立一個任務...」</p>
+
+      <div class="quest-columns" id="questColumns"></div>
+    </section>
   </main>
 
   <script type="module" src="./app.js"></script>

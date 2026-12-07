@@ -4,7 +4,8 @@
 // 1. a minimal Agent with almost no configuration,
 // 2. Persona Agents whose instructions are built from structured JSON data,
 // 3. several Personas (the lab members) built with the same function,
-//    so they share one world (ELLA LAB) but keep their own personality.
+//    so they share one world (ELLA LAB) but keep their own personality,
+// 4. a tool (create_quest) that lets a member act, not only talk.
 
 // Load environment variables from .env.
 import "dotenv/config";
@@ -13,7 +14,11 @@ import "dotenv/config";
 import { readFileSync } from "node:fs";
 
 // Agent is the basic Agent class from the OpenAI Agents SDK.
-import { Agent } from "@openai/agents";
+// tool() turns a normal JavaScript function into something the Agent can call.
+import { Agent, tool } from "@openai/agents";
+
+// The quest store and the rules for a valid quest.
+import { labStore, questToolInput, QUEST_TYPES, SKILLS } from "./lab.js";
 
 // Select the model from .env, with a fallback value for convenience.
 const model = process.env.OPENAI_MODEL || "gpt-5.6-luna";
@@ -63,6 +68,14 @@ ${labRoster}
 If a question clearly fits another member's expertise better, you may answer briefly
 in your own way and suggest talking to that member as well.
 
+Lab quests:
+The student can turn real-life activities into lab quests and earn EXP.
+- If the student clearly asks you to create / add / schedule a quest or task, call the
+  create_quest tool right away (one call per quest), then confirm it in your own style.
+- If you suggest something actionable, you may ASK whether they want it as a quest,
+  but only call create_quest after they agree.
+- Never claim a quest was created unless the tool call succeeded.
+
 Behavior guidance:
 ${behaviorGuidance}
 
@@ -72,11 +85,37 @@ Keep replies conversational and reasonably short, like talking in the lab.
 `.trim();
 }
 
+// create_quest: every member gets their own copy of this tool, so the quest
+// remembers who created it (createdBy = the member's id).
+function createQuestTool(p) {
+  const typeHelp = Object.entries(QUEST_TYPES).map(([k, v]) => `${k}=${v.label} (${v.exp} EXP)`).join(", ");
+  const skillHelp = Object.entries(SKILLS).map(([k, v]) => `${k}=${v}`).join(", ");
+
+  return tool({
+    name: "create_quest",
+    description: `Add a quest to the student's ELLA LAB quest board. Types: ${typeHelp}. Skills: ${skillHelp}.`,
+    parameters: questToolInput,
+    execute: async (input) => {
+      const quest = labStore.addQuest(input, p.id);
+      console.log(`[quest] ${p.name} created "${quest.title}" (${quest.type}, ${quest.skill})`);
+      return `Quest created: "${quest.title}" — ${QUEST_TYPES[quest.type].label}, ${SKILLS[quest.skill]}, +${quest.exp} EXP.`;
+    },
+  });
+}
+
 // Create one Agent per member. members is a Map: id -> { persona, agent }.
 export const members = new Map(
   personas.map((p) => [
     p.id,
-    { persona: p, agent: new Agent({ name: p.name, model, instructions: buildInstructions(p) }) },
+    {
+      persona: p,
+      agent: new Agent({
+        name: p.name,
+        model,
+        instructions: buildInstructions(p),
+        tools: [createQuestTool(p)],
+      }),
+    },
   ])
 );
 

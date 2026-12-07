@@ -40,7 +40,7 @@ ELLA LAB 結合 AI Persona、虛擬研究室與 RPG 遊戲化機制。使用者�
 | 階段 | 功能 | 說明 |
 | --- | --- | --- |
 | 1 | 研究室成員系統 | 四位成員各有 persona 與 Agent；進入研究室時依時間 + 隨機顯示誰在、正在做什麼（例如「教授正在閱讀論文」）。不在的成員也可以聯絡。每位成員有**各自的記憶**（記憶 key = `sessionId + memberId`）。 |
-| 2 | 任務系統 | 每日 / 主線 / 支線任務；可手動新增，也可以在聊天中由角色透過 Agents SDK **tool**（`create_quest`）幫使用者建立任務。 |
+| 2 | 任務系統 | 每日 / 主線 / 支線任務；可手動新增，也可以在聊天中由角色透過 Agents SDK **tool**（`create_quest`）幫使用者建立任務。任務存在 `data/lab.json`，重開伺服器不會消失。 |
 | 3 | EXP、等級與能力值 | 完成任務獲得 EXP 與對應能力值（知識、研究、創造、技術、行動、健康），以雷達圖呈現；等級稱號：Lv.1–5 研究室新生 → Lv.6–10 研究助理 → …。資料存在 `data/lab.json`，重開伺服器不會消失。 |
 | 4 | 研究室會議 | 輸入一個問題，四位成員各自從專長提出觀點，最後由 Ella 統整成行動計畫（每次會議約 5 次 API 呼叫，所以放在最後）。 |
 
@@ -89,7 +89,39 @@ Browser (public/)                          Server (src/index.js)                
 
 ### 8. 測試結果與除錯紀錄
 
-（實作後填寫）
+#### 階段 1：研究室成員系統（2026-12-07）
+
+以真實 OpenAI API 測試（先 `npm start`，再執行 `npm run test:lab` 與 `npm run test:memory`）：
+
+| 測試 | 結果 | 證據 |
+| --- | --- | --- |
+| 在場邏輯 | PASS | 10:00 教授與 Ella 都在；20:00 教授下班；03:00 只剩 Ella。 |
+| 成員清單 | PASS | `/api/members` 回傳四位成員、在場狀態與活動（例如「教授正在準備下週的課程」），不含隱藏的 `behavior_guidance`。 |
+| 角色差異 | PASS | 同樣問「做一個幫助大學生早起的 app 當期末專題？」：教授反問「要幫哪一類大學生？用什麼證據判斷 App 有幫助？」；學長直接給 MVP 四個功能步驟與實作上的坑。 |
+| 學長記得 | PASS | 對學長說狗叫 Cookie，再問，學長回答 Cookie。 |
+| 教授不知道 | PASS | 同一個 session 問教授，教授回答「我不知道。」（成員記憶各自獨立） |
+| 不存在的成員 | PASS | `memberId: "janitor"` 回傳 400。 |
+| 回歸測試 | PASS | `npm run test:memory` 5/5 通過（沒有 `memberId` 時預設為 Ella）。 |
+
+**結果：`test:lab` 6/6、`test:memory` 5/5 通過。**
+
+#### 階段 2：任務系統（2026-12-07）
+
+| 測試 | 結果 | 證據 |
+| --- | --- | --- |
+| 任務資料（不需 API） | PASS | 每日任務 = 10 EXP；同一任務不能完成兩次；空白標題被拒絕；刪除後清單為空（使用暫存檔，不動 `data/lab.json`）。 |
+| 任務 API | PASS | `POST /api/quests` 回傳 201；完成後 `done: true`；再完成一次回傳 404；`type: "boss"` 回傳 400；刪除回傳 200。 |
+| AI 建立任務 | PASS | 對 Ella 說「幫我建立一個每日任務：明天讀兩小時論文」→ Ella 呼叫 `create_quest`，任務板出現「明天讀兩小時論文（daily, knowledge, 由 ella 建立）」。 |
+| 階段 1 回歸 | PASS | 前 6 項（在場邏輯、成員清單、角色差異、成員記憶隔離、不存在成員）仍全部通過。 |
+
+**結果：`test:lab` 9/9 通過。**
+
+#### 除錯紀錄
+
+| # | 步驟 | 預期 | 實際 | 證據 → 修正 |
+| --- | --- | --- | --- | --- |
+| 1 | `npm start` 後在 VS Code 內建瀏覽器開啟 | 顯示研究室與 Ella 的對話 | 面板顯示 `Cannot read properties of null (reading 'inLab')`，下方卡在「載入中...」 | `loadMembers()` 先呼叫 `setThinking(false)`，但它要讀 `current.inLab`，此時還沒選擇成員 → 改成先 `selectMember()` 再 `setThinking(false)` |
+| 2 | PowerShell 執行 `npm start` | 啟動伺服器 | `PSSecurityException / UnauthorizedAccess` | PowerShell 執行原則擋住 `npm.ps1` → 改用 `npm.cmd start`（與程式無關） |
 
 ---
 

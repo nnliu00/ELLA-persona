@@ -518,3 +518,138 @@ textarea:disabled {
     display: block;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* ELLA LAB: quest board (phase 2)                                     */
+/* ------------------------------------------------------------------ */
+
+.quest-panel {
+  margin-top: 14px;
+  padding: 18px 20px 20px;
+  border: 1px solid #dde2e8;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 18px 50px rgba(31, 41, 51, 0.06);
+}
+
+.quest-form {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 8px;
+}
+
+.quest-form input,
+.quest-form select {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #cfd6de;
+  border-radius: 10px;
+  background: #fbfcfd;
+  color: #1f2933;
+  font: inherit;
+}
+
+.quest-add-button {
+  min-width: 0;
+  min-height: 40px;
+  border-radius: 10px;
+}
+
+.quest-hint {
+  padding: 8px 0 0;
+  background: none;
+}
+
+.quest-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.quest-column h3 {
+  margin: 0 0 8px;
+  font-size: 0.88rem;
+  color: #495565;
+}
+
+.quest-column ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quest-empty {
+  color: #9aa3ad;
+  font-size: 0.82rem;
+}
+
+.quest-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e1e5ea;
+  border-radius: 12px;
+  background: #f7f8fa;
+}
+
+.quest-item.is-new {
+  animation: quest-new 1.6s ease;
+}
+
+@keyframes quest-new {
+  from { background: #fff4d6; border-color: #e9c46a; }
+  to { background: #f7f8fa; border-color: #e1e5ea; }
+}
+
+.quest-item.is-done .quest-name {
+  color: #9aa3ad;
+  text-decoration: line-through;
+}
+
+.quest-name {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.quest-meta {
+  display: block;
+  margin-top: 2px;
+  color: #77808c;
+  font-size: 0.75rem;
+}
+
+.quest-actions {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.quest-actions button {
+  width: auto;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid #d5dbe1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #2f3b49;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.quest-actions button:hover:not(:disabled) {
+  background: #f1f4f7;
+}
+
+@media (max-width: 680px) {
+  .quest-form,
+  .quest-columns {
+    grid-template-columns: 1fr;
+  }
+}

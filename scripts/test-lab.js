@@ -1,4 +1,4 @@
-// Automated test for ELLA LAB (phase 1: lab members).
+// Automated test for ELLA LAB (phase 1: lab members, phase 2: quests).
 //
 // Start the server first (npm start), then run in a second terminal:
 //   npm run test:lab
@@ -9,9 +9,15 @@
 // 3. Different personalities: the same question to the professor and senior.
 // 4. Member memory isolation: what the senior knows, the professor does not.
 // 5. Unknown member is rejected (400).
+// 6. Quest store (no API call): add, complete, delete, reject invalid quests.
+// 7. Quest API: create, complete, delete, reject invalid input.
+// 8. AI creates a quest: Ella uses the create_quest tool.
+// Quests created by this test are deleted again at the end.
 
 import { randomUUID } from "node:crypto";
-import { getPresence } from "../src/lab.js";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { getPresence, createStore } from "../src/lab.js";
 
 const BASE_URL = process.env.BASE_URL || "http://localhost:3000";
 
@@ -93,6 +99,61 @@ const badRes = await fetch(`${BASE_URL}/api/chat`, {
   body: JSON.stringify({ prompt: "hi", sessionId: randomUUID(), memberId: "janitor" }),
 });
 check("Unknown member rejected", badRes.status === 400);
+
+// 6. Quest store, using a temporary file instead of data/lab.json.
+console.log("Test 6: Quest store");
+const store = createStore(path.join(tmpdir(), `ella-lab-test-${randomUUID()}.json`));
+const q1 = store.addQuest({ title: "讀一篇論文", type: "daily", skill: "knowledge" }, "ella");
+let invalidRejected = false;
+try {
+  store.addQuest({ title: "  ", type: "daily", skill: "knowledge" });
+} catch {
+  invalidRejected = true;
+}
+const completed = store.completeQuest(q1.id);
+const completedTwice = store.completeQuest(q1.id);
+check(
+  "Quest store",
+  q1.exp === 10 && q1.createdBy === "ella" && completed?.done === true && completedTwice === null &&
+    invalidRejected && store.deleteQuest(q1.id) && store.listQuests().length === 0,
+  "daily = 10 EXP · cannot complete twice · empty title rejected"
+);
+
+// 7. Quest API
+console.log("Test 7: Quest API");
+async function api(method, url, body) {
+  const response = await fetch(`${BASE_URL}${url}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: response.status, data: await response.json() };
+}
+const created = await api("POST", "/api/quests", { title: "測試任務：跑步 20 分鐘", type: "daily", skill: "wellness" });
+const listed = await api("GET", "/api/quests");
+const done = await api("POST", `/api/quests/${created.data.id}/complete`);
+const doneAgain = await api("POST", `/api/quests/${created.data.id}/complete`);
+const invalid = await api("POST", "/api/quests", { title: "x", type: "boss", skill: "wellness" });
+const removed = await api("DELETE", `/api/quests/${created.data.id}`);
+check(
+  "Quest API",
+  created.status === 201 && listed.data.quests.some((q) => q.id === created.data.id) &&
+    done.data.done === true && doneAgain.status === 404 && invalid.status === 400 && removed.status === 200
+);
+
+// 8. AI creates a quest with the create_quest tool.
+console.log("Test 8: AI creates a quest");
+const before = new Set((await api("GET", "/api/quests")).data.quests.map((q) => q.id));
+await chat(randomUUID(), "ella", "學姊，幫我建立一個每日任務：明天讀兩小時論文。");
+const after = (await api("GET", "/api/quests")).data.quests;
+const newQuests = after.filter((q) => !before.has(q.id));
+newQuests.forEach((q) => console.log(`  新任務：${q.title}（${q.type}, ${q.skill}, 由 ${q.createdBy} 建立）`));
+check(
+  "AI creates a quest",
+  newQuests.some((q) => q.createdBy === "ella" && /論文/.test(q.title)),
+  "a new quest by Ella that mentions 論文"
+);
+for (const q of newQuests) await api("DELETE", `/api/quests/${q.id}`); // clean up
 
 const failed = results.filter((r) => !r.passed);
 console.log(`${results.length - failed.length}/${results.length} checks passed.`);
