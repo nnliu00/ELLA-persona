@@ -5,7 +5,9 @@
 // 2. Persona Agents whose instructions are built from structured JSON data,
 // 3. several Personas (the lab members) built with the same function,
 //    so they share one world (ELLA LAB) but keep their own personality,
-// 4. a tool (create_quest) that lets a member act, not only talk.
+// 4. a tool (create_quest) that lets a member act, not only talk,
+// 5. a lab meeting: every member speaks from their own expertise and Ella
+//    turns all views into one action plan (structured output).
 
 // Load environment variables from .env.
 import "dotenv/config";
@@ -16,6 +18,9 @@ import { readFileSync } from "node:fs";
 // Agent is the basic Agent class from the OpenAI Agents SDK.
 // tool() turns a normal JavaScript function into something the Agent can call.
 import { Agent, tool } from "@openai/agents";
+
+// zod describes the exact shape of the meeting summary (structured output).
+import { z } from "zod";
 
 // The quest store and the rules for a valid quest.
 import { labStore, questToolInput, QUEST_TYPES, SKILLS } from "./lab.js";
@@ -118,6 +123,62 @@ export const members = new Map(
     },
   ])
 );
+
+// ---------------------------------------------------------------------------
+// Lab meeting (phase 4)
+// ---------------------------------------------------------------------------
+
+// In a meeting every member keeps their personality but focuses on their own
+// part (meeting_focus in the Persona JSON). They get no tools, so a meeting
+// never creates quests by itself; the student decides which ones to add.
+export const meetingAgents = new Map(
+  personas.map((p) => [
+    p.id,
+    new Agent({
+      name: `${p.name} (lab meeting)`,
+      model,
+      instructions: `${buildInstructions(p)}
+
+You are now in an ELLA LAB lab meeting with the other members. The student brings one topic.
+Your job in this meeting: ${p.meeting_focus}
+Give your view in your own voice in at most about 120 words (Chinese characters count as words).
+Stay on your own part; the other members cover the other parts.`,
+    }),
+  ])
+);
+
+// The shape of Ella's meeting summary.
+const meetingSummary = z.object({
+  summary: z.string().describe("2-3 sentences that combine the members' views"),
+  actionPlan: z
+    .array(z.object({
+      step: z.string().describe("One concrete step"),
+      owner: z.string().describe("Who helps with this step: a member name, or 你 for the student"),
+    }))
+    .describe("3 to 6 ordered steps"),
+  suggestedQuests: z
+    .array(z.object({
+      title: z.string().describe("Short quest title (max 80 characters)"),
+      type: z.enum(Object.keys(QUEST_TYPES)),
+      skill: z.enum(Object.keys(SKILLS)),
+    }))
+    .describe("1 to 3 quests the student could add to the quest board"),
+});
+
+const ella = personas.find((p) => p.id === "ella");
+
+export const meetingSummaryAgent = new Agent({
+  name: "Ella (meeting summary)",
+  model,
+  outputType: meetingSummary,
+  instructions: `
+You are ${ella.name}, the ${ella.role_en} (${ella.role}) of ELLA LAB: ${ella.personality}.
+You chair the lab meeting. You receive the student's topic and the views of all members.
+Combine them into one clear, realistic action plan for the student.
+Respect each member's point and do not invent facts they did not say.
+Write in the same language as the topic (default: Traditional Chinese).
+`.trim(),
+});
 
 // Kept for compatibility with the earlier homework (/api/persona, ellaAgent).
 export const persona = members.get("ella").persona;

@@ -1,4 +1,4 @@
-// Automated test for ELLA LAB (phase 1: lab members, phase 2: quests, phase 3: EXP).
+// Automated test for ELLA LAB (phases 1–4: members, quests, EXP, lab meeting).
 //
 // Start the server first (npm start), then run in a second terminal:
 //   npm run test:lab
@@ -14,6 +14,7 @@
 // 8. AI creates a quest: Ella uses the create_quest tool.
 // 9. EXP and levels (no API call): rewards, level-up, titles, saved to file.
 // 10. /api/player returns level, title and skills.
+// 11. Lab meeting: four views + Ella's structured action plan (5 API calls).
 // Quests created by this test are deleted again, and the test never completes
 // a quest on the real server, so your own EXP in data/lab.json is not changed.
 
@@ -196,6 +197,31 @@ check(
   "Player API",
   playerRes.status === 200 && Number.isInteger(playerRes.data.level) && typeof playerRes.data.title === "string" &&
     Object.keys(playerRes.data.skills).length === 6
+);
+
+// 11. Lab meeting
+console.log("Test 11: Lab meeting (5 API calls, please wait)");
+const emptyMeeting = await api("POST", "/api/meeting", { topic: "   " });
+const meeting = await api("POST", "/api/meeting", {
+  topic: "我想在期末做一個幫助大學生早起的 app，四週內該怎麼規劃？",
+});
+if (meeting.status === 200) {
+  for (const o of meeting.data.opinions) console.log(`  ${o.role} ${o.name}: ${o.text.replace(/\s+/g, " ").slice(0, 70)}…`);
+  console.log(`  Ella 結論: ${meeting.data.summary.summary}`);
+  meeting.data.summary.actionPlan.forEach((a, i) => console.log(`    ${i + 1}. ${a.step}（${a.owner}）`));
+  meeting.data.summary.suggestedQuests.forEach((q) => console.log(`    建議任務: ${q.title}（${q.type}, ${q.skill}）`));
+  console.log();
+}
+const opinionIds = meeting.data.opinions?.map((o) => o.memberId).join();
+check(
+  "Lab meeting",
+  emptyMeeting.status === 400 && meeting.status === 200 &&
+    opinionIds === "professor,senior,ella,partner" &&
+    meeting.data.opinions.every((o) => o.text.trim().length > 0) &&
+    meeting.data.summary.summary.length > 0 &&
+    meeting.data.summary.actionPlan.length >= 2 &&
+    meeting.data.summary.suggestedQuests.every((q) => ["daily", "side", "main"].includes(q.type)),
+  "4 views in order · summary · at least 2 steps · valid suggested quests"
 );
 
 const failed = results.filter((r) => !r.passed);

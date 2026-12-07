@@ -115,6 +115,21 @@
 
       <div class="quest-columns" id="questColumns"></div>
     </section>
+
+    <!-- Lab meeting (phase 4): all members discuss one topic, Ella summarizes. -->
+    <section class="meeting-panel" aria-labelledby="meeting-title">
+      <div class="lab-panel-heading">
+        <h2 id="meeting-title">研究室會議</h2>
+        <p class="lab-panel-hint">四位成員從各自的專長發言，最後由 Ella 統整成行動計畫</p>
+      </div>
+      <form class="meeting-form" id="meetingForm">
+        <label class="sr-only" for="meetingTopic">會議主題</label>
+        <textarea id="meetingTopic" rows="2" maxlength="1000" placeholder="例如：我想在期末做一個幫助大學生早起的 app，該怎麼規劃？"></textarea>
+        <button type="submit" id="meetingButton">召開會議</button>
+      </form>
+      <p class="composer-hint quest-hint" id="meetingStatus">每次會議會呼叫 5 次 API，大約需要 20–40 秒。</p>
+      <div id="meetingResult" class="meeting-result" aria-live="polite"></div>
+    </section>
   </main>
 
   <script type="module" src="./app.js"></script>

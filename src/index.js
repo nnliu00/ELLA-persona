@@ -22,7 +22,7 @@ import express from "express";
 import { run, user, assistant } from "@openai/agents";
 
 // Import the lab members (id -> { persona, agent }) and Ella's Persona data.
-import { members, persona } from "./agent.js";
+import { members, persona, meetingAgents, meetingSummaryAgent } from "./agent.js";
 
 // Presence logic and the quest store.
 import { getPresence, labStore, QUEST_TYPES, SKILLS } from "./lab.js";
@@ -125,7 +125,7 @@ app.get("/api/members", (_req, res) => {
 
   res.json(
     personas.map((p, index) => {
-      const { behavior_guidance, presence: _hours, activities, ...publicPersona } = p;
+      const { behavior_guidance, presence: _hours, activities, meeting_focus, ...publicPersona } = p;
       return { ...publicPersona, inLab: presence[index].inLab, activity: presence[index].activity };
     })
   );
@@ -168,6 +168,42 @@ app.get("/api/player", (_req, res) => {
 app.delete("/api/quests/:id", (req, res) => {
   if (!labStore.deleteQuest(req.params.id)) return res.status(404).json({ error: "Quest not found." });
   return res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Lab meeting (phase 4)
+// ---------------------------------------------------------------------------
+
+// POST /api/meeting  Body: { "topic": "..." }
+// 1. All four members answer at the same time (Promise.all = 4 API calls).
+// 2. Ella reads all views and returns a structured action plan (1 API call).
+// Answer: { topic, opinions: [{ memberId, name, role, text }], summary }
+app.post("/api/meeting", async (req, res) => {
+  const topic = typeof req.body?.topic === "string" ? req.body.topic.trim() : "";
+  if (!topic) return res.status(400).json({ error: "Meeting topic cannot be empty." });
+  if (topic.length > 1000) return res.status(400).json({ error: "Meeting topic is too long." });
+
+  try {
+    console.log(`[meeting] topic: ${topic.slice(0, 40)}`);
+
+    const opinions = await Promise.all(
+      [...members.values()].map(async ({ persona: p }) => {
+        const result = await run(meetingAgents.get(p.id), `Meeting topic from the student:\n${topic}`);
+        return { memberId: p.id, name: p.name, role: p.role, text: result.finalOutput };
+      })
+    );
+
+    const minutes = opinions.map((o) => `${o.role} ${o.name}:\n${o.text}`).join("\n\n");
+    const summaryResult = await run(
+      meetingSummaryAgent,
+      `Topic:\n${topic}\n\nViews of the lab members:\n\n${minutes}`
+    );
+
+    return res.json({ topic, opinions, summary: summaryResult.finalOutput });
+  } catch (error) {
+    console.error("Lab meeting failed:", error);
+    return res.status(500).json({ error: "Lab meeting failed." });
+  }
 });
 
 // POST /api/chat receives one interview question from the browser.

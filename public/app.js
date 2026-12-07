@@ -6,7 +6,8 @@
 // 3. send messages to the server (with sessionId + memberId),
 // 4. keep a separate conversation on screen for every member,
 // 5. show the quest board (phase 2): add, complete and delete quests,
-// 6. show the growth panel (phase 3): level, EXP bar and skill radar chart.
+// 6. show the growth panel (phase 3): level, EXP bar and skill radar chart,
+// 7. run a lab meeting (phase 4) and show the action plan.
 
 // querySelector() finds an element in index.html using a CSS selector.
 const form = document.querySelector("#chatForm");
@@ -35,6 +36,11 @@ const expFill = document.querySelector("#expFill");
 const expText = document.querySelector("#expText");
 const growthToast = document.querySelector("#growthToast");
 const radar = document.querySelector("#radar");
+const meetingForm = document.querySelector("#meetingForm");
+const meetingTopic = document.querySelector("#meetingTopic");
+const meetingButton = document.querySelector("#meetingButton");
+const meetingStatus = document.querySelector("#meetingStatus");
+const meetingResult = document.querySelector("#meetingResult");
 
 // Data that is loaded after the page starts.
 let members = [];        // all lab members from /api/members
@@ -493,6 +499,98 @@ input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
     form.requestSubmit();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Lab meeting (phase 4)
+// ---------------------------------------------------------------------------
+
+// Small helper to create an element with a class and text.
+function el(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function renderMeeting({ opinions, summary }) {
+  meetingResult.replaceChildren();
+
+  // Four opinion cards, one per member.
+  const grid = el("div", "meeting-opinions");
+  for (const opinion of opinions) {
+    const member = members.find((m) => m.id === opinion.memberId);
+    const card = el("article", "opinion-card");
+    const head = el("div", "opinion-head");
+    const avatar = el("img");
+    avatar.src = member?.image || "";
+    avatar.alt = "";
+    head.append(avatar, `${opinion.role} ${opinion.name}`);
+    card.append(head, el("p", "opinion-text", opinion.text));
+    grid.appendChild(card);
+  }
+
+  // Ella's summary: short text, ordered action plan, suggested quests.
+  const box = el("section", "meeting-summary");
+  box.append(el("h3", "", "Ella 的會議結論"), el("p", "opinion-text", summary.summary));
+
+  const plan = el("ol");
+  for (const item of summary.actionPlan) {
+    const li = el("li", "", `${item.step} `);
+    li.appendChild(el("span", "meeting-owner", `（${item.owner}）`));
+    plan.appendChild(li);
+  }
+  box.appendChild(plan);
+
+  if (summary.suggestedQuests.length) {
+    const quests = el("div", "suggested-quests");
+    for (const quest of summary.suggestedQuests) {
+      const typeLabel = questData?.types[quest.type]?.label || quest.type;
+      const button = el("button", "", `＋ ${quest.title}（${typeLabel}）`);
+      button.type = "button";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          await questRequest("/api/quests", { method: "POST", body: JSON.stringify(quest) });
+          button.textContent = `✓ 已加入：${quest.title}`;
+          await loadQuests();
+        } catch (error) {
+          button.disabled = false;
+          meetingStatus.textContent = error.message;
+        }
+      });
+      quests.appendChild(button);
+    }
+    box.append(el("p", "meeting-owner", "建議任務（點一下加入任務板）："), quests);
+  }
+
+  meetingResult.append(grid, box);
+}
+
+meetingForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const topic = meetingTopic.value.trim();
+  if (!topic || meetingButton.disabled) return;
+
+  meetingButton.disabled = true;
+  meetingStatus.textContent = "會議進行中...四位成員正在發言，接著由 Ella 統整。";
+  meetingResult.replaceChildren();
+
+  try {
+    const response = await fetch("/api/meeting", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ topic }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Lab meeting failed.");
+    renderMeeting(data);
+    meetingStatus.textContent = `會議結束：「${topic.slice(0, 30)}${topic.length > 30 ? "…" : ""}」`;
+  } catch (error) {
+    meetingStatus.textContent = `會議沒有成功：${error.message}`;
+  } finally {
+    meetingButton.disabled = false;
   }
 });
 
