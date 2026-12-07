@@ -150,11 +150,18 @@ app.post("/api/quests", (req, res) => {
   }
 });
 
-// POST /api/quests/:id/complete marks a quest as done.
+// POST /api/quests/:id/complete marks a quest as done and gives the reward.
+// Answer: { quest, player, leveledUp }
 app.post("/api/quests/:id/complete", (req, res) => {
-  const quest = labStore.completeQuest(req.params.id);
-  if (!quest) return res.status(404).json({ error: "Quest not found or already completed." });
-  return res.json(quest);
+  const result = labStore.completeQuest(req.params.id);
+  if (!result) return res.status(404).json({ error: "Quest not found or already completed." });
+  console.log(`[quest] completed "${result.quest.title}" +${result.quest.exp} EXP → Lv.${result.player.level}`);
+  return res.json(result);
+});
+
+// GET /api/player returns EXP, level, title and the six skills (phase 3).
+app.get("/api/player", (_req, res) => {
+  res.json({ ...labStore.getPlayer(), skillLabels: SKILLS });
 });
 
 // DELETE /api/quests/:id removes a quest.

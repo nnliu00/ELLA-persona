@@ -80,6 +80,21 @@
       </div>
     </section>
 
+    <!-- Growth panel (phase 3): level, title, EXP bar and skill radar chart. -->
+    <section class="growth-panel" aria-labelledby="growth-title">
+      <div class="growth-stats">
+        <p class="eyebrow" id="growth-title">我的成長</p>
+        <p class="growth-level"><span id="playerLevel">Lv.1</span> <span id="playerTitle">研究室新生</span></p>
+        <div class="exp-bar" role="progressbar" aria-labelledby="growth-title" id="expBar" aria-valuemin="0">
+          <div class="exp-fill" id="expFill"></div>
+        </div>
+        <p class="growth-hint" id="expText">0 / 40 EXP</p>
+        <p class="growth-toast" id="growthToast" aria-live="polite"></p>
+        <p class="growth-note">等級只代表在 ELLA LAB 的參與與成長紀錄，不代表真實的學術能力評價。</p>
+      </div>
+      <svg class="radar" id="radar" viewBox="0 0 260 240" role="img" aria-label="六項能力雷達圖"></svg>
+    </section>
+
     <!-- Quest board (phase 2): real-life activities as lab quests. -->
     <section class="quest-panel" aria-labelledby="quest-title">
       <div class="lab-panel-heading">

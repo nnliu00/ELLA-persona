@@ -1,4 +1,4 @@
-// Automated test for ELLA LAB (phase 1: lab members, phase 2: quests).
+// Automated test for ELLA LAB (phase 1: lab members, phase 2: quests, phase 3: EXP).
 //
 // Start the server first (npm start), then run in a second terminal:
 //   npm run test:lab
@@ -10,14 +10,17 @@
 // 4. Member memory isolation: what the senior knows, the professor does not.
 // 5. Unknown member is rejected (400).
 // 6. Quest store (no API call): add, complete, delete, reject invalid quests.
-// 7. Quest API: create, complete, delete, reject invalid input.
+// 7. Quest API: create, delete, reject invalid input.
 // 8. AI creates a quest: Ella uses the create_quest tool.
-// Quests created by this test are deleted again at the end.
+// 9. EXP and levels (no API call): rewards, level-up, titles, saved to file.
+// 10. /api/player returns level, title and skills.
+// Quests created by this test are deleted again, and the test never completes
+// a quest on the real server, so your own EXP in data/lab.json is not changed.
 
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { getPresence, createStore } from "../src/lab.js";
+import { getPresence, createStore, levelFromExp, titleForLevel } from "../src/lab.js";
 
 const BASE_URL = process.env.BASE_URL || "http://localhost:3000";
 
@@ -102,7 +105,8 @@ check("Unknown member rejected", badRes.status === 400);
 
 // 6. Quest store, using a temporary file instead of data/lab.json.
 console.log("Test 6: Quest store");
-const store = createStore(path.join(tmpdir(), `ella-lab-test-${randomUUID()}.json`));
+const testFile = path.join(tmpdir(), `ella-lab-test-${randomUUID()}.json`);
+const store = createStore(testFile);
 const q1 = store.addQuest({ title: "讀一篇論文", type: "daily", skill: "knowledge" }, "ella");
 let invalidRejected = false;
 try {
@@ -114,7 +118,7 @@ const completed = store.completeQuest(q1.id);
 const completedTwice = store.completeQuest(q1.id);
 check(
   "Quest store",
-  q1.exp === 10 && q1.createdBy === "ella" && completed?.done === true && completedTwice === null &&
+  q1.exp === 10 && q1.createdBy === "ella" && completed?.quest.done === true && completedTwice === null &&
     invalidRejected && store.deleteQuest(q1.id) && store.listQuests().length === 0,
   "daily = 10 EXP · cannot complete twice · empty title rejected"
 );
@@ -131,14 +135,13 @@ async function api(method, url, body) {
 }
 const created = await api("POST", "/api/quests", { title: "測試任務：跑步 20 分鐘", type: "daily", skill: "wellness" });
 const listed = await api("GET", "/api/quests");
-const done = await api("POST", `/api/quests/${created.data.id}/complete`);
-const doneAgain = await api("POST", `/api/quests/${created.data.id}/complete`);
+const missing = await api("POST", `/api/quests/${randomUUID()}/complete`);
 const invalid = await api("POST", "/api/quests", { title: "x", type: "boss", skill: "wellness" });
 const removed = await api("DELETE", `/api/quests/${created.data.id}`);
 check(
   "Quest API",
   created.status === 201 && listed.data.quests.some((q) => q.id === created.data.id) &&
-    done.data.done === true && doneAgain.status === 404 && invalid.status === 400 && removed.status === 200
+    missing.status === 404 && invalid.status === 400 && removed.status === 200
 );
 
 // 8. AI creates a quest with the create_quest tool.
@@ -154,6 +157,46 @@ check(
   "a new quest by Ella that mentions 論文"
 );
 for (const q of newQuests) await api("DELETE", `/api/quests/${q.id}`); // clean up
+
+// 9. EXP and levels, again with a temporary file.
+console.log("Test 9: EXP and levels");
+const expStore = createStore(path.join(tmpdir(), `ella-lab-test-${randomUUID()}.json`));
+const rewards = [];
+for (const [title, type, skill] of [
+  ["讀論文", "daily", "knowledge"],
+  ["整理文獻", "side", "research"],
+  ["跑步", "daily", "wellness"],
+]) {
+  rewards.push(expStore.completeQuest(expStore.addQuest({ title, type, skill }).id));
+}
+const finalPlayer = rewards.at(-1).player;
+console.log(`  ${rewards.map((r) => `Lv.${r.player.level} ${r.player.exp} EXP${r.leveledUp ? " ↑" : ""}`).join(" → ")}\n`);
+const titlesOk =
+  titleForLevel(1).title === "研究室新生" && titleForLevel(6).title === "研究助理" &&
+  titleForLevel(11).title === "初階研究員" && titleForLevel(41).title === "研究室核心成員";
+const reloaded = createStore(testFile); // same file as test 6, new store = like a server restart
+check(
+  "EXP and levels",
+  finalPlayer.exp === 40 && finalPlayer.level === 2 && rewards[2].leveledUp && !rewards[1].leveledUp &&
+    finalPlayer.skills.knowledge === 10 && finalPlayer.skills.research === 20 && finalPlayer.skills.wellness === 10 &&
+    levelFromExp(39).level === 1 && levelFromExp(100).level === 3 && titlesOk,
+  "10 + 20 + 10 EXP = 40 → Lv.2 · skills follow the quest type · titles by level"
+);
+check(
+  "Saved after restart",
+  reloaded.getPlayer().exp === 10 && reloaded.getPlayer().skills.knowledge === 10,
+  "a new store on the same file still knows the EXP from test 6"
+);
+
+// 10. Player API (read only).
+console.log("Test 10: /api/player");
+const playerRes = await api("GET", "/api/player");
+console.log(`  你目前是 Lv.${playerRes.data.level} ${playerRes.data.title}（${playerRes.data.exp} EXP）\n`);
+check(
+  "Player API",
+  playerRes.status === 200 && Number.isInteger(playerRes.data.level) && typeof playerRes.data.title === "string" &&
+    Object.keys(playerRes.data.skills).length === 6
+);
 
 const failed = results.filter((r) => !r.passed);
 console.log(`${results.length - failed.length}/${results.length} checks passed.`);

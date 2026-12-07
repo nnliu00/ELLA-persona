@@ -5,7 +5,8 @@
 // 2. let the student choose which member to talk to,
 // 3. send messages to the server (with sessionId + memberId),
 // 4. keep a separate conversation on screen for every member,
-// 5. show the quest board (phase 2): add, complete and delete quests.
+// 5. show the quest board (phase 2): add, complete and delete quests,
+// 6. show the growth panel (phase 3): level, EXP bar and skill radar chart.
 
 // querySelector() finds an element in index.html using a CSS selector.
 const form = document.querySelector("#chatForm");
@@ -27,6 +28,13 @@ const questType = document.querySelector("#questType");
 const questSkill = document.querySelector("#questSkill");
 const questColumns = document.querySelector("#questColumns");
 const questSummary = document.querySelector("#questSummary");
+const playerLevel = document.querySelector("#playerLevel");
+const playerTitle = document.querySelector("#playerTitle");
+const expBar = document.querySelector("#expBar");
+const expFill = document.querySelector("#expFill");
+const expText = document.querySelector("#expText");
+const growthToast = document.querySelector("#growthToast");
+const radar = document.querySelector("#radar");
 
 // Data that is loaded after the page starts.
 let members = [];        // all lab members from /api/members
@@ -317,7 +325,8 @@ function createQuestItem(quest) {
     doneButton.type = "button";
     doneButton.textContent = "完成";
     doneButton.addEventListener("click", async () => {
-      await questRequest(`/api/quests/${quest.id}/complete`, { method: "POST" });
+      const result = await questRequest(`/api/quests/${quest.id}/complete`, { method: "POST" });
+      showReward(result);
       await loadQuests();
     });
     actions.appendChild(doneButton);
@@ -379,6 +388,77 @@ async function loadQuests() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Growth panel (phase 3)
+// ---------------------------------------------------------------------------
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgElement(name, attributes) {
+  const element = document.createElementNS(SVG_NS, name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  return element;
+}
+
+// Draw a hexagon radar chart: one axis per skill.
+// The outer ring is the highest skill (at least 50), so the shape stays readable.
+function drawRadar(skills, labels) {
+  radar.replaceChildren();
+  const keys = Object.keys(labels);
+  const cx = 130;
+  const cy = 122;
+  const radius = 82;
+  const max = Math.max(50, ...Object.values(skills));
+
+  // Point on axis i at a fraction (0..1) of the radius. Start at the top.
+  const point = (i, fraction) => {
+    const angle = -Math.PI / 2 + (i * 2 * Math.PI) / keys.length;
+    return [cx + Math.cos(angle) * radius * fraction, cy + Math.sin(angle) * radius * fraction];
+  };
+  const polygon = (fractions) => fractions.map((f, i) => point(i, f).join(",")).join(" ");
+
+  for (const ring of [0.25, 0.5, 0.75, 1]) {
+    radar.appendChild(svgElement("polygon", { class: "grid", points: polygon(keys.map(() => ring)) }));
+  }
+  keys.forEach((key, i) => {
+    const [x, y] = point(i, 1);
+    radar.appendChild(svgElement("line", { class: "axis", x1: cx, y1: cy, x2: x, y2: y }));
+    const [lx, ly] = point(i, 1.22);
+    const label = svgElement("text", { class: "label", x: lx, y: ly + 4, "text-anchor": "middle" });
+    label.textContent = `${labels[key]} ${skills[key]}`;
+    radar.appendChild(label);
+  });
+  radar.appendChild(svgElement("polygon", { class: "area", points: polygon(keys.map((k) => skills[k] / max)) }));
+}
+
+function renderPlayer(player, labels) {
+  playerLevel.textContent = `Lv.${player.level}`;
+  playerTitle.textContent = player.title;
+  expFill.style.width = `${(player.expIntoLevel / player.expForNext) * 100}%`;
+  expBar.setAttribute("aria-valuemax", player.expForNext);
+  expBar.setAttribute("aria-valuenow", player.expIntoLevel);
+  expText.textContent = `${player.expIntoLevel} / ${player.expForNext} EXP（總計 ${player.exp} EXP）`;
+  drawRadar(player.skills, labels);
+}
+
+async function loadPlayer() {
+  try {
+    const player = await questRequest("/api/player");
+    renderPlayer(player, player.skillLabels);
+  } catch (error) {
+    expText.textContent = error.message;
+  }
+}
+
+// Show what a completed quest earned, and celebrate a level-up.
+function showReward({ quest, player, leveledUp }) {
+  const skill = questData.skills[quest.skill];
+  growthToast.textContent = leveledUp
+    ? `升級了！Lv.${player.level} ${player.title} 🎉（+${quest.exp} EXP、${skill} +${quest.exp}）`
+    : `完成「${quest.title}」：+${quest.exp} EXP、${skill} +${quest.exp}`;
+  renderPlayer(player, questData.skills);
+}
+
 // Fill the two drop-downs once, from the labels the server sends.
 function fillQuestOptions() {
   for (const [value, info] of Object.entries(questData.types)) questType.add(new Option(info.label, value));
@@ -422,6 +502,7 @@ sendButton.disabled = true;
 
 loadMembers()
   .then(loadQuests)
+  .then(loadPlayer)
   .then(() => questData && fillQuestOptions())
   .catch((error) => {
     statusText.textContent = "無法連線";

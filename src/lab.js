@@ -1,7 +1,7 @@
 // ELLA LAB state:
 // 1. presence: which members are in the lab right now (phase 1),
-// 2. quests: real-life activities saved as lab quests (phase 2).
-// EXP and levels are added in phase 3.
+// 2. quests: real-life activities saved as lab quests (phase 2),
+// 3. player: EXP, level, title and six skills (phase 3).
 
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
@@ -87,15 +87,67 @@ export const questInput = questToolInput.extend({
   title: z.string().trim().min(1).max(80),
 });
 
+// ---------------------------------------------------------------------------
+// EXP, levels and titles (phase 3)
+// ---------------------------------------------------------------------------
+
+// EXP needed to go from `level` to `level + 1`. Each level needs a bit more:
+// Lv.1 → 2: 40 EXP, Lv.2 → 3: 60 EXP, Lv.3 → 4: 80 EXP, ...
+export function expToNextLevel(level) {
+  return 40 + 20 * (level - 1);
+}
+
+// Turn total EXP into a level plus the progress inside that level.
+export function levelFromExp(totalExp) {
+  let level = 1;
+  let rest = totalExp;
+  while (rest >= expToNextLevel(level)) {
+    rest -= expToNextLevel(level);
+    level += 1;
+  }
+  return { level, expIntoLevel: rest, expForNext: expToNextLevel(level) };
+}
+
+// Titles follow the growth stages of a real research lab.
+const TITLES = [
+  { from: 41, title: "研究室核心成員", en: "Core Member" },
+  { from: 31, title: "資深研究員", en: "Senior Researcher" },
+  { from: 21, title: "進階研究員", en: "Advanced Researcher" },
+  { from: 11, title: "初階研究員", en: "Junior Researcher" },
+  { from: 6, title: "研究助理", en: "Research Assistant" },
+  { from: 1, title: "研究室新生", en: "New Member" },
+];
+
+export function titleForLevel(level) {
+  return TITLES.find((t) => level >= t.from);
+}
+
+function emptyPlayer() {
+  return { exp: 0, skills: Object.fromEntries(Object.keys(SKILLS).map((k) => [k, 0])) };
+}
+
+// The public view of the player: stored numbers + calculated level and title.
+function describePlayer(player) {
+  const { level, expIntoLevel, expForNext } = levelFromExp(player.exp);
+  const { title, en } = titleForLevel(level);
+  return { exp: player.exp, level, title, titleEn: en, expIntoLevel, expForNext, skills: player.skills };
+}
+
 // createStore() keeps all quest logic in one place.
 // The file path is a parameter so tests can use a temporary file.
 export function createStore(file) {
   function load() {
+    let data;
     try {
-      return JSON.parse(readFileSync(file, "utf8"));
+      data = JSON.parse(readFileSync(file, "utf8"));
     } catch {
-      return { quests: [] }; // first start: no file yet
+      data = {}; // first start: no file yet
     }
+    // Older files (phase 2) have no player yet: add the missing parts.
+    data.quests ||= [];
+    data.player ||= emptyPlayer();
+    data.player.skills = { ...emptyPlayer().skills, ...data.player.skills };
+    return data;
   }
 
   function save(data) {
@@ -128,17 +180,31 @@ export function createStore(file) {
       return quest;
     },
 
-    // Returns the completed quest, or null if it does not exist / is already done.
+    getPlayer() {
+      return describePlayer(load().player);
+    },
+
+    // Complete a quest and reward the player:
+    // + quest.exp to the total EXP and + quest.exp to the quest's skill.
+    // Returns { quest, player, leveledUp }, or null if the quest does not
+    // exist or is already done (so EXP can never be earned twice).
     completeQuest(id) {
       const data = load();
       const quest = data.quests.find((q) => q.id === id);
       if (!quest || quest.done) return null;
+
+      const levelBefore = levelFromExp(data.player.exp).level;
       quest.done = true;
       quest.doneAt = new Date().toISOString();
+      data.player.exp += quest.exp;
+      data.player.skills[quest.skill] += quest.exp;
       save(data);
-      return quest;
+
+      const player = describePlayer(data.player);
+      return { quest, player, leveledUp: player.level > levelBefore };
     },
 
+    // Deleting a quest never removes EXP that was already earned.
     deleteQuest(id) {
       const data = load();
       const before = data.quests.length;
