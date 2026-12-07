@@ -1,20 +1,29 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Persona</title>
+  <title>ELLA LAB</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <main class="app-shell">
     <header class="app-header">
       <div>
-        <p class="eyebrow">AI Persona</p>
-        <h1>Interview a simulated participant</h1>
+        <p class="eyebrow">ELLA LAB</p>
+        <h1>歡迎回到研究室</h1>
       </div>
-      <span class="demo-badge">Demo</span>
+      <span class="demo-badge">A place to learn, explore, and grow.</span>
     </header>
+
+    <!-- Lab members panel: who is in the lab now, and what they are doing. -->
+    <section class="lab-panel" aria-labelledby="lab-title">
+      <div class="lab-panel-heading">
+        <h2 id="lab-title">研究室成員</h2>
+        <p class="lab-panel-hint" id="labSummary">正在看看誰在研究室...</p>
+      </div>
+      <div class="member-list" id="memberList" role="tablist" aria-label="選擇想交流的研究室成員"></div>
+    </section>
 
     <section class="persona-card" aria-labelledby="persona-name">
       <div class="portrait-frame">
@@ -28,12 +37,12 @@
       <div class="persona-details">
         <div class="persona-heading">
           <div>
-            <h2 id="persona-name">Loading persona...</h2>
+            <h2 id="persona-name">載入中...</h2>
             <p class="persona-meta" id="personaMeta"></p>
           </div>
           <div class="status" id="personaStatus">
             <span class="status-dot" aria-hidden="true"></span>
-            <span id="statusText">Loading...</span>
+            <span id="statusText">載入中...</span>
           </div>
         </div>
 
@@ -48,26 +57,26 @@
           <div class="message-block">
             <span class="message-author" id="initialAuthor">Persona</span>
             <div class="message-bubble persona-bubble" id="initialMessage">
-              Loading persona...
+              載入中...
             </div>
           </div>
         </article>
       </div>
 
       <form class="composer" id="chatForm">
-        <label class="sr-only" for="promptInput">Ask the persona something</label>
+        <label class="sr-only" for="promptInput">對研究室成員說些什麼</label>
         <textarea
           id="promptInput"
           name="prompt"
           rows="1"
-          placeholder="Ask something..."
+          placeholder="說些什麼..."
           autocomplete="off"
         ></textarea>
-        <button id="sendButton" type="submit">Send</button>
+        <button id="sendButton" type="submit">送出</button>
       </form>
       <div class="composer-footer">
-        <p class="composer-hint">Press Enter to send · Shift + Enter for a new line</p>
-        <button id="newChatButton" class="new-chat-button" type="button">New conversation</button>
+        <p class="composer-hint">Enter 送出 · Shift + Enter 換行</p>
+        <button id="newChatButton" class="new-chat-button" type="button">重新開始對話</button>
       </div>
     </section>
   </main>

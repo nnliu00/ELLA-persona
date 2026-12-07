@@ -5,7 +5,8 @@
 // 1. serve the files in /public,
 // 2. provide Persona data through /api/persona,
 // 3. receive interview questions through /api/chat and run the Agent,
-// 4. keep a short-term memory (session memory) for each conversation.
+// 4. keep a short-term memory (session memory) for each conversation,
+// 5. ELLA LAB: several lab members, each with their own memory.
 
 // Load environment variables such as OPENAI_API_KEY and OPENAI_MODEL.
 import "dotenv/config";
@@ -20,8 +21,11 @@ import express from "express";
 // run() executes an Agent from the OpenAI Agents SDK.
 import { run, user, assistant } from "@openai/agents";
 
-// Import both the Persona data and the Agent built from that data.
-import { ellaAgent, persona } from "./agent.js";
+// Import the lab members (id -> { persona, agent }) and Ella's Persona data.
+import { members, persona } from "./agent.js";
+
+// Presence logic: which members are in the lab right now.
+import { getPresence } from "./lab.js";
 
 // The backend must have access to the API key before it can call OpenAI.
 // Notice that the key stays on the server and is never sent to the browser.
@@ -38,8 +42,10 @@ if (!process.env.OPENAI_API_KEY) {
 // To give Ella a memory, the server stores the conversation history of each
 // session and sends it to the Agent together with the newest question.
 //
-// sessions is a Map: sessionId -> array of plain chat messages
-// (user questions and Ella's answers, nothing else).
+// sessions is a Map: memoryKey -> array of plain chat messages
+// (user questions and the member's answers, nothing else).
+// ELLA LAB: memoryKey = "sessionId:memberId", so every lab member has their
+// own memory. What you tell the senior is not known by the professor.
 // The data lives in server memory (RAM). Restarting the server clears it.
 const sessions = new Map();
 
@@ -59,6 +65,11 @@ function isValidSessionId(value) {
 // Every turn is exactly two messages: [user, assistant].
 function trimHistory(history) {
   return history.slice(-MAX_TURNS * 2);
+}
+
+// Every member of every session gets its own memory entry.
+function memoryKey(sessionId, memberId) {
+  return `${sessionId}:${memberId}`;
 }
 
 // Save a session. A Map keeps insertion order, so deleting and setting again
@@ -106,13 +117,30 @@ app.get("/api/persona", (_req, res) => {
   res.json(publicPersona);
 });
 
+// GET /api/members returns the public profile of every lab member together
+// with their presence: are they in the lab now, and what are they doing?
+app.get("/api/members", (_req, res) => {
+  const personas = [...members.values()].map((m) => m.persona);
+  const presence = getPresence(personas);
+
+  res.json(
+    personas.map((p, index) => {
+      const { behavior_guidance, presence: _hours, activities, ...publicPersona } = p;
+      return { ...publicPersona, inLab: presence[index].inLab, activity: presence[index].activity };
+    })
+  );
+});
+
 // POST /api/chat receives one interview question from the browser.
-// Body: { "prompt": "...", "sessionId": "..." }
+// Body: { "prompt": "...", "sessionId": "...", "memberId": "senior" }
+// memberId is optional and defaults to "ella" (compatible with the old app).
 app.post("/api/chat", async (req, res) => {
   // Validate that req.body.prompt exists and is a string.
   // Optional chaining (?.) avoids an error if req.body is missing.
   const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
   const sessionId = req.body?.sessionId;
+  const memberId = req.body?.memberId ?? "ella";
+  const member = members.get(memberId);
 
   if (!prompt) {
     return res.status(400).json({ error: "Prompt cannot be empty." });
@@ -123,28 +151,34 @@ app.post("/api/chat", async (req, res) => {
     return res.status(400).json({ error: "A valid sessionId is required. Reload the page (Ctrl+F5)." });
   }
 
+  if (!member) {
+    return res.status(400).json({ error: "Unknown lab member." });
+  }
+
+  const key = memoryKey(sessionId, memberId);
+
   try {
     // 1. Load the earlier turns of THIS session (empty for a new session).
-    const history = sessions.get(sessionId) || [];
+    const history = sessions.get(key) || [];
     const earlierTurns = history.filter((item) => item.role === "user").length;
 
     // Debug log: shows in the terminal which session is used and how many
     // earlier turns Ella receives. Useful evidence when memory seems broken.
-    console.log(`[memory] session ${sessionId.slice(0, 8)}: ${earlierTurns} earlier turn(s) sent to Ella`);
+    console.log(`[memory] session ${sessionId.slice(0, 8)} / ${memberId}: ${earlierTurns} earlier turn(s) sent to ${member.persona.name}`);
 
     // 2. Add the new question to the end of the history.
     //    user() builds a message in the format the Agents SDK expects.
     const input = [...history, user(prompt)];
 
-    // 3. Run the Persona Agent with the whole conversation as input,
-    //    so Ella can see what was said before.
-    const result = await run(ellaAgent, input);
+    // 3. Run THIS member's Agent with the whole conversation as input,
+    //    so the member can see what was said before.
+    const result = await run(member.agent, input);
 
     // 4. Store only the plain question and Ella's final answer for next time.
     //    (We do not store result.history, because it can also contain
     //    internal model items such as reasoning that should not be re-sent.)
     //    If the request fails, nothing is saved.
-    saveSession(sessionId, [...history, user(prompt), assistant(result.finalOutput)]);
+    saveSession(key, [...history, user(prompt), assistant(result.finalOutput)]);
 
     // Send only the final text response back to the browser as JSON.
     return res.json({ response: result.finalOutput });
@@ -155,10 +189,21 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
-// POST /api/reset forgets the memory of one session ("New conversation").
+// POST /api/reset forgets memory ("New conversation").
+// Body: { sessionId, memberId? } — with memberId only that member forgets,
+// without memberId every member of this session forgets.
 app.post("/api/reset", (req, res) => {
   const sessionId = req.body?.sessionId;
-  if (isValidSessionId(sessionId)) sessions.delete(sessionId);
+  const memberId = req.body?.memberId;
+  if (isValidSessionId(sessionId)) {
+    if (memberId) {
+      sessions.delete(memoryKey(sessionId, memberId));
+    } else {
+      for (const key of [...sessions.keys()]) {
+        if (key.startsWith(`${sessionId}:`)) sessions.delete(key);
+      }
+    }
+  }
   return res.json({ ok: true });
 });
 

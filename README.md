@@ -4,6 +4,95 @@ This is the student starter project for the Creative Product Design course. It i
 
 **Learning goal:** design an AI's behavior by changing its surrounding application, instructions, and context — without retraining the underlying language model.
 
+## Homework: ELLA LAB — 虛擬研究室與遊戲化成長系統
+
+> 這份計畫是在修改程式碼**之前**與 AI coding assistant 一起擬定的（Plan → README → Implement → Test → Push）。
+> 本作業延續上一份作業的 session memory，把單一人格的 Ella 擴充成一間有多位成員的虛擬研究室。
+
+### 1. 設計概念
+
+ELLA LAB 結合 AI Persona、虛擬研究室與 RPG 遊戲化機制。使用者扮演研究室的學生，可以和教授、學長、學姊 Ella、同學交流；現實生活中的學習、工作、運動被轉化為任務，完成後獲得經驗值、等級與能力值，讓成長「看得見」。
+
+> ELLA LAB — A place to learn, explore, and grow.
+
+### 2. 設計目標
+
+- 打破傳統 AI 助理單一人格的互動模式，透過不同角色提供多元觀點。
+- 模擬真實研究室中的人際互動與知識交流。
+- 將現實生活中的目標轉化為有趣的任務，並以遊戲化方式呈現成長歷程。
+- 保留原有的 Persona、session memory、網頁介面與 API。
+
+### 3. 研究室成員（AI Personas）
+
+| 成員 | 檔案 | 個性 | 定位與專長 | 代表語句 |
+| --- | --- | --- | --- | --- |
+| 教授 Professor | `src/personas/professor.json` | 理性、嚴謹、批判性思考 | 研究顧問：分析研究方向、提出批判性意見、以提問引導而非直接給答案 | 「你的想法很有意思，但你有沒有足夠的證據支持這個假設？」 |
+| 學長 Senior | `src/personas/senior.json` | 務實、直率、幽默 | 技術支援：解決程式問題、把複雜任務拆成步驟 | 「這個問題我之前也遇過，先不用想得太複雜，我教你一個方法。」 |
+| **學姊 Ella** | `src/personas/001.json`（沿用原檔改寫） | 細心、溫和、有條理、善於觀察 | 生活與學習規劃者：安排行程、建立任務清單、調整任務量 | 「今天的事情好像有點多，我們先把最重要的三件事整理出來吧。」 |
+| 同學 Lab Partner | `src/personas/partner.json` | 活潑、好奇、有創意 | 腦力激盪夥伴：創意發想、提出不同角度、發起小挑戰 | 「欸！我突然想到一個有點奇怪的點子，要不要試試看？」 |
+
+**為什麼 Ella 是學姊：** 作業要求是做「Ella 的變化版」。Ella 保留原本的身分，但個性改為細心的規劃者，並成為整間研究室（ELLA LAB）的核心。
+
+### 4. 功能範圍
+
+**本次實作（MVP，分四個階段，每階段測試後各自 commit）**
+
+| 階段 | 功能 | 說明 |
+| --- | --- | --- |
+| 1 | 研究室成員系統 | 四位成員各有 persona 與 Agent；進入研究室時依時間 + 隨機顯示誰在、正在做什麼（例如「教授正在閱讀論文」）。不在的成員也可以聯絡。每位成員有**各自的記憶**（記憶 key = `sessionId + memberId`）。 |
+| 2 | 任務系統 | 每日 / 主線 / 支線任務；可手動新增，也可以在聊天中由角色透過 Agents SDK **tool**（`create_quest`）幫使用者建立任務。 |
+| 3 | EXP、等級與能力值 | 完成任務獲得 EXP 與對應能力值（知識、研究、創造、技術、行動、健康），以雷達圖呈現；等級稱號：Lv.1–5 研究室新生 → Lv.6–10 研究助理 → …。資料存在 `data/lab.json`，重開伺服器不會消失。 |
+| 4 | 研究室會議 | 輸入一個問題，四位成員各自從專長提出觀點，最後由 Ella 統整成行動計畫（每次會議約 5 次 API 呼叫，所以放在最後）。 |
+
+**未來規劃（不在本次範圍）：** 成就系統、角色熟悉度、研究室空間成長（Lab Evolution）、隨機 / 緊急任務。
+
+> 等級只代表系統內的參與與成長紀錄，不代表真實學術能力評價。
+
+### 5. 架構
+
+```
+Browser (public/)                          Server (src/index.js)                    OpenAI
+┌────────────────────────┐ GET /api/members  ┌──────────────────────────────┐
+│ 研究室面板：成員+活動  │ ◀──────────────── │ 成員清單 + 今日在場狀態       │
+│ 選擇成員聊天           │ POST /api/chat    │ memory: (session,member)→[]  │ ─▶ 該成員的 Agent
+│ {prompt,sessionId,     │ ────────────────▶ │                              │     (可呼叫 create_quest)
+│  memberId}             │                   │ src/lab.js                   │
+│ 任務清單 / 完成任務    │ /api/quests       │  任務、EXP、等級、能力值      │
+│ 等級條 + 雷達圖        │ GET /api/player   │  讀寫 data/lab.json           │
+│ 研究室會議（階段 4）   │ POST /api/meeting │ 4 位成員 → Ella 統整          │ ─▶ 5 次 Agent run
+└────────────────────────┘                   └──────────────────────────────┘
+```
+
+### 6. 檔案變更
+
+| 檔案 | 變更 |
+| --- | --- |
+| `src/personas/*.json`, `public/assets/*.svg` | 新增教授、學長、同學與頭像；`001.json` 改寫為學姊 Ella。 |
+| `src/agent.js` | 依成員建立 Agent；新增 `create_quest` tool；（階段 4）會議統整 Agent。 |
+| `src/lab.js`（新） | 任務、EXP、等級、能力值的計算與 `data/lab.json` 存檔。 |
+| `src/index.js` | `GET /api/members`；`/api/chat` 加 `memberId`；`/api/quests`（新增、列出、完成）；`GET /api/player`；（階段 4）`POST /api/meeting`。 |
+| `public/index.html`, `app.js`, `style.css` | 研究室成員面板、任務清單、等級條與雷達圖、會議視窗。 |
+| `scripts/test-lab.js`, `package.json` | `npm run test:lab` 自動測試。 |
+| `.gitignore` | 加入 `data/`，個人任務資料不上傳 GitHub。 |
+
+### 7. 測試計畫
+
+| # | 測試 | 步驟 | 預期 |
+| --- | --- | --- | --- |
+| 1 | 等級計算（不需 API） | 完成數個任務，跨過升級門檻 | EXP、等級、能力值數字正確 |
+| 2 | 角色差異 | 同一個問題分別問教授和學長 | 語氣與回答方向明顯不同（教授反問、學長給方法） |
+| 3 | 成員記憶隔離 | 對學長說「我有隻狗叫 Cookie」，再問教授 | 教授不知道 |
+| 4 | AI 建立任務 | 對 Ella 說「幫我排明天讀兩小時論文」 | 任務清單出現該任務 |
+| 5 | 資料保存 | 重開伺服器後讀 `/api/player` | 等級與任務仍在 |
+| 6 | 研究室會議（階段 4） | 提出一個專題問題 | 回傳四份觀點 + 一份 Ella 統整 |
+| 7 | 回歸測試 | `npm run test:memory` | 仍然全部通過 |
+
+### 8. 測試結果與除錯紀錄
+
+（實作後填寫）
+
+---
+
 ## Homework: Ella's Memory Mechanism
 
 > Plan agreed with an AI coding assistant **before** changing the code (Plan → README → Implement → Test → Push).

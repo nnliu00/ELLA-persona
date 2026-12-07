@@ -393,3 +393,128 @@ textarea:disabled {
     width: 100%;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* ELLA LAB: lab members panel                                         */
+/* ------------------------------------------------------------------ */
+
+.lab-panel {
+  margin-bottom: 14px;
+  padding: 18px 20px 20px;
+  border: 1px solid #dde2e8;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 18px 50px rgba(31, 41, 51, 0.06);
+}
+
+.lab-panel-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.lab-panel-heading h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.lab-panel-hint {
+  margin: 0;
+  color: #6b7280;
+  font-size: 0.85rem;
+}
+
+.member-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Member cards are buttons, so reset the dark default button style. */
+.member-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 12px;
+  border: 1px solid #e1e5ea;
+  border-radius: 14px;
+  background: #f7f8fa;
+  color: #1f2933;
+  font-weight: 400;
+  text-align: left;
+}
+
+.member-card:hover:not(:disabled) {
+  background: #eef1f4;
+}
+
+.member-card.is-selected {
+  border-color: #2f3b49;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(47, 59, 73, 0.12);
+}
+
+.member-card.is-away {
+  opacity: 0.7;
+}
+
+.member-avatar {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #edf0f3;
+}
+
+.member-text {
+  min-width: 0;
+}
+
+.member-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.member-role {
+  color: #6b7280;
+  font-weight: 500;
+  font-size: 0.78rem;
+}
+
+.member-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b8c0ca;
+}
+
+.member-card.is-in-lab .member-dot {
+  background: #3aa76d;
+}
+
+.member-activity {
+  display: block;
+  margin-top: 2px;
+  color: #5f6b78;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+@media (max-width: 680px) {
+  .member-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lab-panel-heading {
+    display: block;
+  }
+}
